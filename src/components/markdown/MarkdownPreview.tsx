@@ -23,6 +23,7 @@ import { useVault } from "@/components/workspace/VaultProvider";
 import { cryptoErrorMessage, decryptText } from "@/lib/crypto";
 import { cn } from "@/lib/utils";
 import { CodeBlock } from "./CodeBlock";
+import { DreamTable } from "./DreamTable";
 import { MermaidDiagram } from "./MermaidDiagram";
 import rehypeCallouts from "./plugins/rehype-callouts";
 import rehypeHeadingIds from "./plugins/rehype-heading-ids";
@@ -36,7 +37,7 @@ const rehypePlugins: PluggableList = [
     rehypeHighlight,
     {
       detect: false,
-      plainText: ["mermaid", "mdenc", "text", "txt", "plaintext", "none"],
+      plainText: ["mermaid", "mdenc", "dreamtable", "text", "txt", "plaintext", "none"],
     },
   ],
   rehypeCallouts,
@@ -71,6 +72,7 @@ interface MarkdownPreviewProps {
  * - foldable callouts as <details>/<summary>
  * - syntax-highlighted code blocks with copy buttons
  * - client-side Mermaid diagrams
+ * - read-only Dream Table blocks (`dreamtable` YAML)
  * - clickable [[wikilinks]] (open an existing note or prompt to create it)
  * - inline encrypted `mdenc` snippets that decrypt only in memory
  */
@@ -79,7 +81,7 @@ export function MarkdownPreview({ content, currentPath, className }: MarkdownPre
 
   const components: Components = {
     pre: ({ children }) => (
-      <PreviewPre currentPath={currentPath}>
+      <PreviewPre currentPath={currentPath} onOpenWikilink={openWikilink}>
         {children}
       </PreviewPre>
     ),
@@ -140,6 +142,7 @@ export function MarkdownPreview({ content, currentPath, className }: MarkdownPre
 interface PreviewPreProps {
   children: ReactNode;
   currentPath: string;
+  onOpenWikilink: (inner: string, fromPath: string) => Promise<void>;
 }
 
 /**
@@ -147,7 +150,7 @@ interface PreviewPreProps {
  * fenced/indented blocks at the `pre` level lets us read the language class and
  * extract the raw source (even after rehype-highlight wraps tokens in spans).
  */
-function PreviewPre({ children, currentPath }: PreviewPreProps) {
+function PreviewPre({ children, currentPath, onOpenWikilink }: PreviewPreProps) {
   const childList = Array.isArray(children) ? children : [children];
   const codeElement = childList.find(
     (child): child is ReactElement<{ className?: string; children?: ReactNode }> =>
@@ -173,6 +176,19 @@ function PreviewPre({ children, currentPath }: PreviewPreProps) {
       <EncryptedSnippet key={rawText} payload={rawText} currentPath={currentPath} />
     );
   }
+  if (language === "dreamtable") {
+    // Read-only Dream Table compatibility. Keyed by source so collapse state
+    // resets when the note is edited.
+    return (
+      <DreamTable
+        key={rawText}
+        source={rawText}
+        currentPath={currentPath}
+        onOpenWikilink={onOpenWikilink}
+      />
+    );
+  }
+
   return (
     <CodeBlock code={rawText} language={language} className={className}>
       {codeElement.props.children}
