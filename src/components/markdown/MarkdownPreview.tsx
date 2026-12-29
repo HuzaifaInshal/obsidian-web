@@ -24,6 +24,7 @@ import { cryptoErrorMessage, decryptText } from "@/lib/crypto";
 import { cn } from "@/lib/utils";
 import { CodeBlock } from "./CodeBlock";
 import { DreamTable } from "./DreamTable";
+import { SpreadsheetPreview } from "@/components/spreadsheet/SpreadsheetPreview";
 import { MermaidDiagram } from "./MermaidDiagram";
 import rehypeCallouts from "./plugins/rehype-callouts";
 import rehypeHeadingIds from "./plugins/rehype-heading-ids";
@@ -37,7 +38,7 @@ const rehypePlugins: PluggableList = [
     rehypeHighlight,
     {
       detect: false,
-      plainText: ["mermaid", "mdenc", "dreamtable", "text", "txt", "plaintext", "none"],
+      plainText: ["mermaid", "mdenc", "dreamtable", "sheet", "text", "txt", "plaintext", "none"],
     },
   ],
   rehypeCallouts,
@@ -73,6 +74,7 @@ interface MarkdownPreviewProps {
  * - syntax-highlighted code blocks with copy buttons
  * - client-side Mermaid diagrams
  * - read-only Dream Table blocks (`dreamtable` YAML)
+ * - read-only Excel Lite blocks (`sheet` Univer JSON)
  * - clickable [[wikilinks]] (open an existing note or prompt to create it)
  * - inline encrypted `mdenc` snippets that decrypt only in memory
  */
@@ -185,6 +187,16 @@ function PreviewPre({ children, currentPath, onOpenWikilink }: PreviewPreProps) 
         source={rawText}
         currentPath={currentPath}
         onOpenWikilink={onOpenWikilink}
+      />
+    );
+  }
+  if (language === "sheet") {
+    // Read-only Excel Lite / Univer workbook preview for `sheet` fenced blocks.
+    return (
+      <SpreadsheetPreview
+        key={rawText}
+        source={rawText}
+        currentPath={currentPath}
       />
     );
   }

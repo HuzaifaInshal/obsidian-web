@@ -137,7 +137,7 @@ export function NewNoteModal({ encrypted, initialName, initialFolder }: NewNoteM
       description={
         encrypted
           ? "Encrypted in your browser before it is committed to GitHub."
-          : "Saved as Markdown in your vault. Commit it with Ctrl/⌘+S."
+          : "Saved as Markdown in your vault. Name it .sheet.md for an Excel Lite spreadsheet. Commit with Ctrl/⌘+S."
       }
       icon={encrypted ? <LockKeyhole className="h-4 w-4" /> : <FilePlus className="h-4 w-4" />}
       onClose={closeModal}
@@ -149,7 +149,7 @@ export function NewNoteModal({ encrypted, initialName, initialFolder }: NewNoteM
             type="text"
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder={encrypted ? "My secret note" : "My note"}
+            placeholder={encrypted ? "My secret note" : "My note or Budget.sheet"}
             className="ow-input"
             autoFocus
             spellCheck={false}

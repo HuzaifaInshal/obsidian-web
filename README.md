@@ -37,6 +37,11 @@ Every save, rename, delete and folder creation is committed straight to your Git
   - **Syntax-highlighted code blocks** (`rehype-highlight`) with language label and copy button.
   - **Mermaid diagrams** rendered client-side (loaded on demand).
   - **Read-only Dream Tables** for Obsidian `dreamtable` fenced blocks: the YAML table format is parsed and rendered as a real table with merged cells (`merges`), colors and per-cell styles, alignment/vertical alignment, padding/line-height/font overrides, border settings, column widths, collapsible headers, frozen rows/columns with sticky offsets, `maxHeight`/`maxWidth` scroll boxes, and inline Markdown cells (bold/italic, links, images, task lists, math and clickable `[[wikilinks]]`). Invalid blocks show the plugin-style error list instead of breaking the note. Editing the table in the visual grid is not supported — the code block stays untouched in the editor and GitHub.
+  - **Excel Lite spreadsheets**:
+    - Full `.sheet.md` / `.univer.md` files (or any note with `excel-lite` / `excel-pro-plugin` frontmatter) open in a dedicated spreadsheet editor: multiple sheet tabs (add/rename/delete), inline cell editing, formula bar, keyboard navigation, copy/paste TSV, frozen panes, merged cells, row/column sizes, hidden rows/columns, styles (bold/italic/underline/strikethrough, font size, text/fill colors, alignment, borders, number formats) and lazy loading controls for large sheets.
+    - Formulas are recalculated in the browser with support for common functions (`SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `IF`, `SUMIF`, `COUNTIF`, `VLOOKUP`, `HLOOKUP`, `MATCH`, `INDEX`, `TEXT`, `DATE`, arithmetic/comparisons and cross-sheet references) plus Excel-style number/date formatting.
+    - Edits are written back to the ```` ```sheet ```` block using the same `IWorkbookData` JSON and `excel-lite: parsed` frontmatter the Obsidian plugin expects, preserving unknown fields so files round-trip safely. Malformed sheets show an error screen with a raw Markdown editor fallback.
+    - Inside ordinary notes, ```` ```sheet ```` fenced blocks render as a read-only preview with formulas, styles, merges, frozen panes and multi-sheet tabs.
   - **Foldable callouts** (`> [!info]`, `[!note]`, `[!tip]`, `[!warning]`, `[!faq]-` collapsed, `[!note]+` expanded, plus custom titles) rendered as `<details>`/`<summary>`.
   - **Clickable wikilinks** — `[[Note]]`, `[[Note|Alias]]`, `[[Note#Heading]]`, `[[folder/Note]]`. Opens an existing note at the right heading/line, or prompts to create a missing note.
 
@@ -72,7 +77,7 @@ Every save, rename, delete and folder creation is committed straight to your Git
 - **Auth.js v5 (`next-auth` beta)** GitHub OAuth with `repo read:user` scopes. No static `GITHUB_TOKEN` or `APP_PASSWORD` is used anywhere.
 - `signIn` rejects any GitHub login that does not case-insensitively match `ALLOWED_GITHUB_USERNAME` (returns `false`); rejected accounts are sent to `/unauthorized`.
 - The GitHub `access_token` is persisted **only** inside Auth.js's encrypted, HttpOnly session JWT. It is **not** copied onto the session, so it never reaches the browser UI.
-- **Expiring GitHub OAuth tokens** (GitHub's default for new OAuth apps: 8-hour access tokens): the `refresh_token` and expiry are stored in the same encrypted session JWT. `requireVaultAuth` transparently refreshes the access token shortly before it expires, re-encrypts the session cookie and continues the request. If GitHub rejects the stored token (expired, revoked, or the OAuth app was recreated), the dead session cookie is cleared and the UI sends you to `/login?error=SessionExpired` so you can sign in again. Existing sessions created before this handling was added must sign in once more to pick up a refresh token.
+- **Expiring GitHub OAuth tokens** (GitHub's default for new OAuth apps: 8-hour access tokens): the `refresh_token` and expiry are stored in the same encrypted 30-day session JWT. When the access token is about to expire, data routes return `401 REFRESH_REQUIRED` without touching the session cookie. The browser API client then calls `POST /api/auth/refresh` once (single-flight in the page and serialised across tabs with `navigator.locks`), the server exchanges the refresh token, re-encrypts the session JWT and sets the new cookie on the refresh response, and the client retries the original request transparently. Keeping refresh out of the individual data routes avoids parallel requests racing to rotate GitHub's one-time refresh token, which previously looked like an authorization expiry after GitHub's 8-hour access-token lifetime. Middleware reads the JWT with `getToken` and never re-issues cookies, so it cannot overwrite a freshly refreshed session. Transient GitHub/network failures return `503 REFRESH_UNAVAILABLE` without clearing the session; if GitHub rejects the refresh token (expired, revoked, or the OAuth app was recreated), the dead session cookie is cleared and the UI sends you to `/login?error=SessionExpired`. Existing sessions created before this handling was added must sign in once more to pick up a refresh token.
 - `src/middleware.ts` guards every page and API route except `/api/auth/*`, `/api/manifest`, `/login`, `/unauthorized` and static PWA assets (`/sw.js`, `/manifest.webmanifest`, `/offline.html`, favicon/icons):
   - unauthenticated page requests redirect to `/login`;
   - unauthenticated `/api/*` requests return `401`;
@@ -213,7 +218,7 @@ No extra Vercel configuration (cron jobs, databases, storage) is required. The v
 
 - GitHub Contents API commits work with files up to ~1 MB. The app rejects notes larger than 950,000 bytes before base64 encoding; binary files over the limit can still be seen in the tree but cannot be opened.
 - Search/graph calls can scan several hundred blobs on a cold cache and are subject to GitHub rate limits. The search route sets `maxDuration = 30`; blob caching makes repeat searches fast while the function instance stays warm.
-- Auth.js sets the `__Secure-` session cookie on HTTPS; `requireVaultAuth` reads the token using `getToken` with the matching secure-cookie mode.
+- Auth.js sets the `__Secure-` session cookie on HTTPS; middleware and `requireVaultAuth`/`refreshVaultSession` read the token using `getToken` with the matching secure-cookie mode (falling back to the other cookie flavour if a proxy changes the request protocol).
 
 ---
 
@@ -223,6 +228,7 @@ All routes below except `GET /api/manifest` require an authenticated, allow-list
 
 | Route | Description |
 | --- | --- |
+| `POST /api/auth/refresh` | Refreshes an expiring GitHub access token using the refresh token stored in the encrypted session JWT and sets the re-encrypted session cookie. Called by the browser API client after `401 REFRESH_REQUIRED`; returns `401` and clears the session when GitHub rejects the refresh token, or `503` on transient failures. |
 | `GET /api/tree` | Recursive Git tree of the vault branch, filtered to exclude hidden paths. Supports `?refresh=1` to bypass the in-memory tree cache. |
 | `GET /api/file?path=...` | Reads and decodes a file (detects binary files). Returns content plus the blob `sha` needed for updates/deletes. |
 | `PUT /api/file` | Body `{ path, content, sha?, message? }`. Creates (no `sha`) or updates a file on GitHub. `.mdenc` paths must contain a valid encrypted envelope. |
@@ -269,6 +275,9 @@ src/
     bookmarks.ts               localStorage bookmark store (useSyncExternalStore)
     markdown.ts                Outline, tags, word/char counts
     dreamtable.ts              Dream Table YAML parser/validator + style resolver
+    excellite.ts               Excel Lite workbook parser/serializer + editing helpers
+    excellite-formula.ts       Spreadsheet formula tokenizer/parser/evaluator
+    excellite-format.ts        Excel-style number/date formatting
     mdenc-blocks.ts            Locate fenced mdenc blocks in editor text
     editor-bridge.ts           Imperative CodeMirror handle registry per tab
     fuzzy.ts                   Subsequence fuzzy matcher
@@ -276,7 +285,7 @@ src/
     api-client.ts              fetch wrapper + ApiError
     clipboard.ts / utils.ts / constants.ts / auth-utils.ts
     server/
-      auth.ts                  requireVaultAuth (auth + allow-list + token refresh)
+      auth.ts                  requireVaultAuth + refreshVaultSession (auth + allow-list + token refresh)
       github-token.ts          OAuth token refresh + short-lived token cache
       config.ts                Vault env config + in-memory caches
       github.ts                Git Trees / Contents / Blob helpers
@@ -288,6 +297,7 @@ src/
                                TabBar, NoteHeader, TabBody, StatusBar, Toasts, EmptyState
     editor/                    CodeMirrorEditor + Obsidian theme
     markdown/                  MarkdownPreview, CodeBlock, MermaidDiagram, DreamTable, plugins
+    spreadsheet/               SpreadsheetGrid, SpreadsheetEditor, SpreadsheetPreview
     modals/                    Modal base, ModalHost, QuickSwitcher, GraphModal,
                                NewNoteModal, NewFolderModal, RenameModal,
                                SelectionCryptoModal, SettingsModal, ConfirmDialog
@@ -334,5 +344,6 @@ There is no key escrow and no server-side decryption path. If a note's password 
 - Rename is create + delete (two commits) and requires a clean, already-saved note; concurrent edits on GitHub can cause a stale-SHA conflict, which surfaces as an inline save error with a Retry action.
 - Rendering inline HTML in Markdown is disabled by `react-markdown` defaults; Mermaid uses `securityLevel: "strict"`.
 - Dream Tables are rendered **read-only** (the block is edited as YAML text in the editor). Cell images render from standard Markdown image URLs (`![alt](https://…)`); Obsidian vault attachment embeds (`![[photo.png]]`) are not fetched. Inline `<sub>`/`<sup>` HTML tags in cells are escaped like other inline HTML — use the cell-level `script` style for whole-cell sub/superscript instead.
+- Excel Lite support covers the spreadsheet JSON format (`IWorkbookData`), formulas, styles, merges, freeze panes and multi-sheet workbooks; Univer-only features such as charts, images, conditional formatting, pivot tables, data validation and plugin custom scripts are not rendered. Edits are committed as text to GitHub like any other note.
 - Next.js 16 prints a deprecation warning suggesting `proxy.ts` instead of `middleware.ts`; `src/middleware.ts` remains supported and is used as required.
 - No automated test suite is included; run `npm run typecheck`, `npm run lint` and `npm run build` to verify the project.

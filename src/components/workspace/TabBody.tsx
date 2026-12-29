@@ -22,7 +22,9 @@ import {
 import { useVault } from "@/components/workspace/VaultProvider";
 import { CodeMirrorEditor } from "@/components/editor/CodeMirrorEditor";
 import { MarkdownPreview } from "@/components/markdown/MarkdownPreview";
+import { SpreadsheetEditor } from "@/components/spreadsheet/SpreadsheetEditor";
 import { cryptoErrorMessage } from "@/lib/crypto";
+import { isExcelLiteFile } from "@/lib/excellite";
 import { getEditorHandle } from "@/lib/editor-bridge";
 import { displayFileName } from "@/lib/paths";
 import { isTabReadable } from "@/lib/tabs";
@@ -204,6 +206,7 @@ export function TabBody({ tab, active }: TabBodyProps) {
     content = <LockedNote tab={tab} />;
   } else {
     // Readable: plain text or an unlocked encrypted note.
+    const isSpreadsheet = tab.kind === "text" && isExcelLiteFile(tab.path, tab.content);
     content = (
       <div className="flex h-full min-h-0 flex-col bg-[#181818]">
         {tab.kind === "encrypted" && (
@@ -251,6 +254,16 @@ export function TabBody({ tab, active }: TabBodyProps) {
           </div>
         )}
 
+        {isSpreadsheet ? (
+          <div className="min-h-0 min-w-0 flex-1 overflow-hidden bg-[#181818]">
+            <SpreadsheetEditor
+              tabId={tab.id}
+              path={tab.path}
+              content={tab.content}
+              onChange={handleChange}
+            />
+          </div>
+        ) : (
         <div
           className={cn(
             "min-h-0 flex-1",
@@ -296,6 +309,7 @@ export function TabBody({ tab, active }: TabBodyProps) {
             </div>
           )}
         </div>
+        )}
       </div>
     );
   }

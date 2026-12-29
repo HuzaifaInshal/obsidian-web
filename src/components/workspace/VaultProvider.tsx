@@ -28,6 +28,7 @@ import {
   encryptText,
 } from "@/lib/crypto";
 import { getEditorHandle } from "@/lib/editor-bridge";
+import { excelLiteStarterContent, isExcelLitePath } from "@/lib/excellite";
 import { extractOutline } from "@/lib/markdown";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import {
@@ -712,12 +713,14 @@ export function VaultProvider({ user, children }: { user: ShellUser; children: R
       }
 
       const kind: TabKind = encrypted ? "encrypted" : "text";
+      const initialContent =
+        !encrypted && isExcelLitePath(path) ? excelLiteStarterContent(path) : "";
       const tab: Tab = {
         id: createId("tab"),
         path,
         name: getBaseName(path),
         kind,
-        content: "",
+        content: initialContent,
         savedContent: "",
         isNew: true,
         loading: false,
@@ -739,6 +742,8 @@ export function VaultProvider({ user, children }: { user: ShellUser; children: R
       setViewModeState((previous) => (previous === "reading" ? "edit" : previous));
       if (encrypted) {
         addToast("Encrypted note created in memory. Save to commit it to GitHub.", "info");
+      } else if (isExcelLitePath(path)) {
+        addToast("Excel Lite sheet created in memory. Save to commit it to GitHub.", "info");
       }
     },
     [addToast, files, syncUrlForPath],

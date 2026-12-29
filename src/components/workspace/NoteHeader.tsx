@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useVault } from "@/components/workspace/VaultProvider";
 import { copyToClipboard } from "@/lib/clipboard";
+import { isExcelLiteFile } from "@/lib/excellite";
 import { displayFileName, noteRouteUrl, noteTitle } from "@/lib/paths";
 import { isTabDirty, isTabReadable } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
@@ -96,6 +97,7 @@ export function NoteHeader() {
   const readable = isTabReadable(tab);
   const dirty = isTabDirty(tab);
   const saving = tab.saving;
+  const isSpreadsheet = tab.kind === "text" && isExcelLiteFile(tab.path, tab.content);
   const isEncrypted = tab.kind === "encrypted";
   const unlocked = tab.unlocked;
   const variant = tab.selectionVariant;
@@ -194,90 +196,94 @@ export function NoteHeader() {
 
       {/* Actions */}
       <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-        {/* View mode */}
-        <div
-          className="flex items-center rounded-md border border-[#2d2d2d] bg-[#151515] p-0.5"
-          role="group"
-          aria-label="Editor view mode"
-        >
-          {VIEW_MODES.map((option) => {
-            const active = viewMode === option.mode;
-            return (
-              <button
-                key={option.mode}
-                type="button"
-                disabled={!readable}
-                onClick={() => setViewMode(option.mode)}
-                className={cn(
-                  "flex h-7 items-center gap-1 rounded px-2 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-35 lg:h-6 lg:px-1.5",
-                  active
-                    ? "bg-[#2e2740] text-[#d7ccff] shadow-sm shadow-black/30"
-                    : "text-[#8c8c8c] hover:bg-[#262626] hover:text-[#d6d6d6]",
-                )}
-                title={
-                  readable
-                    ? option.title
-                    : "Unlock this note to change the view"
-                }
-                aria-label={option.label}
-                aria-pressed={active}
-              >
-                {option.icon}
-                <span className="hidden md:inline">{option.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {!isSpreadsheet && (
+          <>
+            {/* View mode */}
+            <div
+              className="flex items-center rounded-md border border-[#2d2d2d] bg-[#151515] p-0.5"
+              role="group"
+              aria-label="Editor view mode"
+            >
+              {VIEW_MODES.map((option) => {
+                const active = viewMode === option.mode;
+                return (
+                  <button
+                    key={option.mode}
+                    type="button"
+                    disabled={!readable}
+                    onClick={() => setViewMode(option.mode)}
+                    className={cn(
+                      "flex h-7 items-center gap-1 rounded px-2 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-35 lg:h-6 lg:px-1.5",
+                      active
+                        ? "bg-[#2e2740] text-[#d7ccff] shadow-sm shadow-black/30"
+                        : "text-[#8c8c8c] hover:bg-[#262626] hover:text-[#d6d6d6]",
+                    )}
+                    title={
+                      readable
+                        ? option.title
+                        : "Unlock this note to change the view"
+                    }
+                    aria-label={option.label}
+                    aria-pressed={active}
+                  >
+                    {option.icon}
+                    <span className="hidden md:inline">{option.label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-        {/* Lock note / selection encrypt-decrypt */}
-        <button
-          type="button"
-          onClick={handleLockButton}
-          disabled={
-            saving || (!isEncrypted && selectionCryptoDisabled) || (isEncrypted && !unlocked)
-          }
-          className={cn(
-            "flex h-8 items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 lg:h-7",
-            isEncrypted && unlocked
-              ? "border-[#41356b] bg-[#261f3a] text-[#d4c7ff] hover:border-[#5b4a99] hover:bg-[#30264a]"
-              : !isEncrypted && variant !== "none"
-                ? "border-[#41356b] bg-[#261f3a] text-[#d4c7ff] hover:border-[#5b4a99] hover:bg-[#30264a]"
-                : "border-[#2e2e2e] bg-[#202020] text-[#8a8a8a]",
-          )}
-          title={lockTitle}
-          aria-label={
-            isEncrypted
-              ? unlocked
-                ? "Lock note"
-                : "Note locked"
-              : variant === "decrypt"
-                ? "Decrypt selected mdenc block"
-                : "Encrypt selected text"
-          }
-        >
-          {saving && isEncrypted ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : isEncrypted ? (
-            unlocked ? (
-              <Lock className="h-3.5 w-3.5" />
-            ) : (
-              <LockKeyhole className="h-3.5 w-3.5" />
-            )
-          ) : variant === "decrypt" ? (
-            <ShieldCheck className="h-3.5 w-3.5" />
-          ) : (
-            <Lock className="h-3.5 w-3.5" />
-          )}
-          <span className="hidden min-[370px]:inline">
-            {isEncrypted
-              ? unlocked
-                ? "Lock note"
-                : "Locked"
-              : variant === "decrypt"
-                ? "Decrypt"
-                : "Encrypt"}
-          </span>
-        </button>
+            {/* Lock note / selection encrypt-decrypt */}
+            <button
+              type="button"
+              onClick={handleLockButton}
+              disabled={
+                saving || (!isEncrypted && selectionCryptoDisabled) || (isEncrypted && !unlocked)
+              }
+              className={cn(
+                "flex h-8 items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 lg:h-7",
+                isEncrypted && unlocked
+                  ? "border-[#41356b] bg-[#261f3a] text-[#d4c7ff] hover:border-[#5b4a99] hover:bg-[#30264a]"
+                  : !isEncrypted && variant !== "none"
+                    ? "border-[#41356b] bg-[#261f3a] text-[#d4c7ff] hover:border-[#5b4a99] hover:bg-[#30264a]"
+                    : "border-[#2e2e2e] bg-[#202020] text-[#8a8a8a]",
+              )}
+              title={lockTitle}
+              aria-label={
+                isEncrypted
+                  ? unlocked
+                    ? "Lock note"
+                    : "Note locked"
+                  : variant === "decrypt"
+                    ? "Decrypt selected mdenc block"
+                    : "Encrypt selected text"
+              }
+            >
+              {saving && isEncrypted ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : isEncrypted ? (
+                unlocked ? (
+                  <Lock className="h-3.5 w-3.5" />
+                ) : (
+                  <LockKeyhole className="h-3.5 w-3.5" />
+                )
+              ) : variant === "decrypt" ? (
+                <ShieldCheck className="h-3.5 w-3.5" />
+              ) : (
+                <Lock className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden min-[370px]:inline">
+                {isEncrypted
+                  ? unlocked
+                    ? "Lock note"
+                    : "Locked"
+                  : variant === "decrypt"
+                    ? "Decrypt"
+                    : "Encrypt"}
+              </span>
+            </button>
+          </>
+        )}
 
         {/* Save */}
         <button
